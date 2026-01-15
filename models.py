@@ -28,6 +28,11 @@ class Measurement3D:
     distance_from_camera_ft: float
     bbox_pixels: Tuple[int, int]
     coverage: float
+    real_length_m: float
+    diagonal_m: float
+    real_length_ft: float
+    diagonal_ft: float
+
     
 @dataclass
 class CameraView:

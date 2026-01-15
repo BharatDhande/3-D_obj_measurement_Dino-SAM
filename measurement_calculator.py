@@ -15,8 +15,9 @@ class MeasurementCalculator:
         
     def _estimate_lwh_from_mask_and_depth(self, mask, depth_map, camera_view, resolution, fov):
         """
-        Build real 3D bounding box from SAM mask + depth.
+        Build real 3D ORIENTED bounding box (OBB) from SAM mask + depth.
         Returns: (L, W, H), center_xyz
+        Rotation safe (PCA based).
         """
 
         if depth_map is None or mask is None:
@@ -38,12 +39,12 @@ class MeasurementCalculator:
         up = np.cross(right, forward)
 
         ys, xs = np.where(mask > 0)
-        if len(xs) < 80:
+        if len(xs) < 100:
             return None, None
 
         pts = []
 
-        for x, y in zip(xs[::3], ys[::3]):   # subsample for speed
+        for x, y in zip(xs[::3], ys[::3]):
             z = depth_map[y, x]
             if z <= 0:
                 continue
@@ -54,16 +55,30 @@ class MeasurementCalculator:
             world = cam_pos + forward*z + right*X + up*Y
             pts.append(world)
 
-        if len(pts) < 30:
+        if len(pts) < 50:
             return None, None
 
         pts = np.array(pts)
 
-        min_pt = pts.min(axis=0)
-        max_pt = pts.max(axis=0)
+        # =========================================================
+        # ✅ ORIENTED BOUNDING BOX USING PCA
+        # =========================================================
+
+        center = pts.mean(axis=0)
+        centered_pts = pts - center
+
+        cov = np.cov(centered_pts.T)
+        eigvals, eigvecs = np.linalg.eigh(cov)
+
+        order = np.argsort(eigvals)[::-1]
+        eigvecs = eigvecs[:, order]
+
+        rotated = centered_pts @ eigvecs
+
+        min_pt = rotated.min(axis=0)
+        max_pt = rotated.max(axis=0)
 
         size = max_pt - min_pt
-        center = (min_pt + max_pt) / 2
 
         L = float(abs(size[0]))
         W = float(abs(size[1]))
@@ -72,31 +87,35 @@ class MeasurementCalculator:
         return (round(L,3), round(W,3), round(H,3)), tuple(round(float(c),3) for c in center)
 
 
+
     def estimate_3d_measurements(self,
-                                 detection: DetectionResult,
-                                 camera_view: CameraView,
-                                 rendered_image: Dict[str, Any]) -> Measurement3D:
-        """Estimate 3D position and dimensions for a detection"""
+                             detection: DetectionResult,
+                             camera_view: CameraView,
+                             rendered_image: Dict[str, Any]) -> Measurement3D:
+        """Estimate real 3D position and dimensions for a detection"""
+
+        import math
 
         bbox = detection.bbox
         bbox_width = bbox[2] - bbox[0]
         bbox_height = bbox[3] - bbox[1]
 
-        # ✅ FIX: dict access
+        # Get rendered data
         depth_map = rendered_image.get("depth_map", None)
         resolution = rendered_image.get("resolution", None)
+        mask = rendered_image.get("mask", None)
 
-        # Get depth information
+        # Get depth
         object_depth = self._get_object_depth(bbox, depth_map, resolution)
 
-        # Calculate distance to object
+        # Camera distance
         distance_to_object = self._calculate_distance(
             object_depth, camera_view.position, camera_view.target
         )
 
-        mask = rendered_image.get("mask", None)
-
-        # -------- REAL 3D LWH FROM DEPTH + MASK --------
+        # ============================================================
+        # ✅ REAL 3D SIZE FROM MASK + DEPTH
+        # ============================================================
         lwh, center_3d = self._estimate_lwh_from_mask_and_depth(
             mask,
             depth_map,
@@ -109,10 +128,14 @@ class MeasurementCalculator:
             length_m, width_m, height_m = lwh
             dimensions_m = (length_m, width_m, height_m)
             position_m = center_3d
-            distance_to_object = float(np.linalg.norm(np.array(center_3d) - camera_view.position))
+            distance_to_object = float(
+                np.linalg.norm(np.array(center_3d) - camera_view.position)
+            )
 
         else:
-            # -------- FALLBACK (old method) --------
+            # ========================================================
+            # ⚠️ FALLBACK (bbox + FOV)
+            # ========================================================
             dimensions_m = self._calculate_dimensions_meters(
                 bbox_width, bbox_height, distance_to_object,
                 resolution, self.config.camera.fov
@@ -123,26 +146,56 @@ class MeasurementCalculator:
                 resolution, self.config.camera.fov
             )
 
+        # ============================================================
+        # ✅ REAL LENGTH & TRUE DIAGONAL
+        # ============================================================
+        width_m, height_m, depth_m = dimensions_m
 
-        # Convert to imperial
-        dimensions_ft = tuple(d * self.config.measurement.meters_to_feet for d in dimensions_m)
-        position_ft = tuple(p * self.config.measurement.meters_to_feet for p in position_m)
+        real_length_m = float(max(width_m, height_m, depth_m))
+        diagonal_m = float(math.sqrt(
+            width_m**2 + height_m**2 + depth_m**2
+        ))
 
+        # ============================================================
+        # ✅ IMPERIAL CONVERSION
+        # ============================================================
+        k = self.config.measurement.meters_to_feet
+
+        dimensions_ft = (width_m * k, height_m * k, depth_m * k)
+        position_ft = tuple(p * k for p in position_m)
+
+        real_length_ft = real_length_m * k
+        diagonal_ft = diagonal_m * k
+
+        # ============================================================
+        # ✅ FINAL OUTPUT
+        # ============================================================
         return Measurement3D(
-            width_m=dimensions_m[0],
-            height_m=dimensions_m[1],
-            depth_m=dimensions_m[2],
+            width_m=width_m,
+            height_m=height_m,
+            depth_m=depth_m,
+
+            real_length_m=real_length_m,     # ⭐ NEW
+            diagonal_m=diagonal_m,           # ⭐ NEW
+
             width_ft=dimensions_ft[0],
             height_ft=dimensions_ft[1],
             depth_ft=dimensions_ft[2],
+
+            real_length_ft=real_length_ft,   # ⭐ NEW
+            diagonal_ft=diagonal_ft,         # ⭐ NEW
+
             position_m=position_m,
             position_ft=position_ft,
+
             distance_from_camera_m=distance_to_object,
-            distance_from_camera_ft=distance_to_object * self.config.measurement.meters_to_feet,
+            distance_from_camera_ft=distance_to_object * k,
+
             bbox_pixels=(bbox_width, bbox_height),
             coverage=(bbox_width * bbox_height) /
-                     (resolution[0] * resolution[1])
+                    (resolution[0] * resolution[1])
         )
+
 
     def _get_object_depth(self, bbox: tuple, depth_map: np.ndarray,
                           resolution: tuple) -> float:

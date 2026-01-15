@@ -35,27 +35,36 @@ class MultiViewFusion:
                         cluster["items"].append(obj)
                         cluster["positions"].append(pos)
                         cluster["confidences"].append(obj["confidence"])
-                        cluster["dimensions"].append([
-                            obj["measurements"]["width_m"],
-                            obj["measurements"]["height_m"],
-                            obj["measurements"]["depth_m"]
-                        ])
+
+                        # ✅ SAFE measurement extraction
+                        meas = obj["measurements"]
+                        w = meas.get("width_m", 0.0)
+                        h = meas.get("height_m", 0.0)
+                        d = meas.get("depth_m", 0.0)
+                        real_len = meas.get("real_length_m", max(w, h, d))
+                        diag = meas.get("diagonal_m", (w*w + h*h + d*d) ** 0.5)
+
+                        cluster["dimensions"].append([w, h, d, real_len, diag])
+
                         cluster["views"].add(obj["view"])
                         cluster["center"] = np.mean(cluster["positions"], axis=0).tolist()
                         matched = True
                         break
 
                 if not matched:
+                    meas = obj["measurements"]
+                    w = meas.get("width_m", 0.0)
+                    h = meas.get("height_m", 0.0)
+                    d = meas.get("depth_m", 0.0)
+                    real_len = meas.get("real_length_m", max(w, h, d))
+                    diag = meas.get("diagonal_m", (w*w + h*h + d*d) ** 0.5)
+
                     clusters.append({
                         "class": cls,
                         "center": pos.tolist(),
                         "positions": [pos],
                         "confidences": [obj["confidence"]],
-                        "dimensions": [[
-                            obj["measurements"]["width_m"],
-                            obj["measurements"]["height_m"],
-                            obj["measurements"]["depth_m"]
-                        ]],
+                        "dimensions": [[w, h, d, real_len, diag]],
                         "views": {obj["view"]},
                         "items": [obj]
                     })
@@ -64,39 +73,41 @@ class MultiViewFusion:
             for c in clusters:
                 if len(c["views"]) >= self.min_views:
                     avg_pos_m = np.mean(c["positions"], axis=0)
-                    avg_dim_m = np.mean(c["dimensions"], axis=0)
-                    avg_conf  = float(np.mean(c["confidences"]))
+                    avg = np.mean(c["dimensions"], axis=0)
+
+                    w, h, d, real_len, diag = avg
+                    avg_conf = float(np.mean(c["confidences"]))
 
                     avg_pos_ft = avg_pos_m * self.meters_to_feet
-                    avg_dim_ft = avg_dim_m * self.meters_to_feet
 
                     final_objects.append({
                         "class": c["class"],
-
-                        # fields expected by reports
                         "confidence": avg_conf,
                         "view": "MULTI_VIEW_FUSED",
                         "description": f"Fused from {len(c['views'])} views",
                         "model": "fusion",
-
                         "count_views": len(c["views"]),
                         "all_views": list(c["views"]),
 
-                        # FULL measurement block (metric + imperial)
                         "measurements": {
-                            "width_m":  float(avg_dim_m[0]),
-                            "height_m": float(avg_dim_m[1]),
-                            "depth_m":  float(avg_dim_m[2]),
+                            "width_m":  float(w),
+                            "height_m": float(h),
+                            "depth_m":  float(d),
 
-                            "width_ft":  float(avg_dim_ft[0]),
-                            "height_ft": float(avg_dim_ft[1]),
-                            "depth_ft":  float(avg_dim_ft[2]),
+                            "real_length_m": float(real_len),
+                            "diagonal_m": float(diag),
+
+                            "width_ft":  float(w * self.meters_to_feet),
+                            "height_ft": float(h * self.meters_to_feet),
+                            "depth_ft":  float(d * self.meters_to_feet),
+
+                            "real_length_ft": float(real_len * self.meters_to_feet),
+                            "diagonal_ft": float(diag * self.meters_to_feet),
 
                             "position_m": avg_pos_m.tolist(),
                             "position_ft": avg_pos_ft.tolist()
                         },
 
-                        # optional debug
                         "raw_detections": c["items"]
                     })
 

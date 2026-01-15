@@ -115,16 +115,26 @@ class InteriorAnalysisPipeline:
                         'width_m': measurement_3d.width_m,
                         'height_m': measurement_3d.height_m,
                         'depth_m': measurement_3d.depth_m,
+
+                        'real_length_m': measurement_3d.real_length_m,     # ✅ ADD
+                        'diagonal_m': measurement_3d.diagonal_m,           # ✅ ADD
+
                         'width_ft': measurement_3d.width_ft,
                         'height_ft': measurement_3d.height_ft,
                         'depth_ft': measurement_3d.depth_ft,
+
+                        'real_length_ft': measurement_3d.real_length_ft,   # ✅ ADD
+                        'diagonal_ft': measurement_3d.diagonal_ft,         # ✅ ADD
+
                         'position_m': measurement_3d.position_m,
                         'position_ft': measurement_3d.position_ft,
+
                         'distance_from_camera_m': measurement_3d.distance_from_camera_m,
                         'distance_from_camera_ft': measurement_3d.distance_from_camera_ft,
                         'bbox_pixels': measurement_3d.bbox_pixels,
                         'coverage': measurement_3d.coverage
                     }
+
                 }
                 all_detections.append(measurement_dict)
                 

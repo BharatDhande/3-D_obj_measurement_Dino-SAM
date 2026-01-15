@@ -18,11 +18,9 @@ class ReportGenerator:
     
     def generate_all_reports(self, analysis_result: AnalysisResult, output_dir: str):
         """Generate all reports and visualizations"""
-        # Create directories
         render_dir = os.path.join(output_dir, 'renders')
         os.makedirs(render_dir, exist_ok=True)
         
-        # Generate reports
         self.generate_detailed_report(analysis_result, output_dir)
         self.generate_visualizations(analysis_result, output_dir)
         self.generate_object_inventory(analysis_result, output_dir)
@@ -41,7 +39,6 @@ class ReportGenerator:
         print(f"\n✓ Detailed report saved: {report_path}")
     
     def _write_report_header(self, f, analysis_result: AnalysisResult):
-        """Write report header"""
         f.write("="*90 + "\n")
         f.write("ADVANCED ROOM INTERIOR ANALYSIS REPORT\n")
         f.write("="*90 + "\n\n")
@@ -49,7 +46,6 @@ class ReportGenerator:
         f.write(f"Processing Time: {analysis_result.processing_time:.1f} seconds\n\n")
     
     def _write_room_dimensions(self, f, room_metrics: RoomMetrics):
-        """Write room dimensions section"""
         f.write(f"{'='*90}\n")
         f.write(f"ROOM DIMENSIONS\n")
         f.write(f"{'='*90}\n\n")
@@ -69,7 +65,6 @@ class ReportGenerator:
         f.write(f"  Volume: {room_metrics.volume_ft3:.1f} ft³\n\n")
     
     def _write_detection_summary(self, f, analysis_result: AnalysisResult):
-        """Write detection summary section"""
         f.write(f"{'='*90}\n")
         f.write(f"DETECTION SUMMARY\n")
         f.write(f"{'='*90}\n\n")
@@ -78,7 +73,6 @@ class ReportGenerator:
         f.write(f"Unique Object Types: {len(analysis_result.detection_summary)}\n")
         f.write(f"Views Analyzed: {len(analysis_result.camera_configs)}\n\n")
         
-        # Sort by count
         sorted_classes = sorted(
             analysis_result.detection_summary.items(), 
             key=lambda x: x[1]['count'], 
@@ -94,18 +88,13 @@ class ReportGenerator:
                    f"{info['views_count']:>8} {f'{avg_dims[0]:.2f}×{avg_dims[1]:.2f}×{avg_dims[2]:.2f}':>20}\n")
     
     def _write_detailed_measurements(self, f, analysis_result: AnalysisResult):
-        """Write detailed measurements section"""
         f.write("\n" + "="*90 + "\n")
         f.write("DETAILED OBJECT MEASUREMENTS\n")
         f.write("="*90 + "\n\n")
         
-        # Group by class
         by_class = {}
         for d in analysis_result.detections:
-            cls = d['class']
-            if cls not in by_class:
-                by_class[cls] = []
-            by_class[cls].append(d)
+            by_class.setdefault(d['class'], []).append(d)
         
         for cls in sorted(by_class.keys()):
             instances = by_class[cls]
@@ -121,14 +110,18 @@ class ReportGenerator:
                 f.write(f"    Confidence: {inst['confidence']:.3f}\n")
                 
                 f.write(f"\n    METRIC MEASUREMENTS:\n")
-                f.write(f"      Width:  {meas['width_m']:.3f} m\n")
-                f.write(f"      Height: {meas['height_m']:.3f} m\n")
-                f.write(f"      Depth:  {meas['depth_m']:.3f} m\n")
+                f.write(f"      Width:        {meas['width_m']:.3f} m\n")
+                f.write(f"      Height:       {meas['height_m']:.3f} m\n")
+                f.write(f"      Depth:        {meas['depth_m']:.3f} m\n")
+                f.write(f"      Real Length:  {meas['real_length_m']:.3f} m\n")
+                f.write(f"      3D Diagonal:  {meas['diagonal_m']:.3f} m\n")
                 
                 f.write(f"\n    IMPERIAL MEASUREMENTS:\n")
-                f.write(f"      Width:  {meas['width_ft']:.3f} ft\n")
-                f.write(f"      Height: {meas['height_ft']:.3f} ft\n")
-                f.write(f"      Depth:  {meas['depth_ft']:.3f} ft\n")
+                f.write(f"      Width:        {meas['width_ft']:.3f} ft\n")
+                f.write(f"      Height:       {meas['height_ft']:.3f} ft\n")
+                f.write(f"      Depth:        {meas['depth_ft']:.3f} ft\n")
+                f.write(f"      Real Length:  {meas['real_length_ft']:.3f} ft\n")
+                f.write(f"      3D Diagonal:  {meas['diagonal_ft']:.3f} ft\n")
                 
                 f.write(f"\n    3D POSITION (meters):\n")
                 f.write(f"      X: {meas['position_m'][0]:.3f} m\n")
@@ -136,17 +129,13 @@ class ReportGenerator:
                 f.write(f"      Z: {meas['position_m'][2]:.3f} m\n\n")
     
     def _write_view_breakdown(self, f, analysis_result: AnalysisResult):
-        """Write view-by-view breakdown"""
         f.write("\n" + "="*90 + "\n")
         f.write("VIEW-BY-VIEW BREAKDOWN\n")
         f.write("="*90 + "\n\n")
         
         view_stats = {}
         for d in analysis_result.detections:
-            view = d['description']
-            if view not in view_stats:
-                view_stats[view] = []
-            view_stats[view].append(d['class'])
+            view_stats.setdefault(d['description'], []).append(d['class'])
         
         for view, objects in sorted(view_stats.items()):
             f.write(f"\n{view}:\n")
@@ -161,6 +150,9 @@ class ReportGenerator:
             sorted_objs = sorted(obj_counts.items(), key=lambda x: x[1], reverse=True)
             f.write(", ".join([f"{k} ({v})" for k, v in sorted_objs]))
             f.write("\n")
+    
+    # visualization + inventory remain unchanged
+
     
     def generate_visualizations(self, analysis_result: AnalysisResult, output_dir: str):
         """Generate visualization charts"""
